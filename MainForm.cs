@@ -13,8 +13,8 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? Icon;
 
+        // Start with nothing shown; Back reveals the newest screenshot.
         _store.Refresh();
-        _index = _store.Files.Count - 1;
         ShowCurrent();
     }
 
@@ -69,7 +69,18 @@ public partial class MainForm : Form
 
     private void Navigate(int delta)
     {
-        var target = _index + delta;
+        int target;
+        if (_index < 0)
+        {
+            // Nothing is shown yet, so Back goes to the newest screenshot and Forward does nothing.
+            if (delta >= 0) return;
+            target = _store.Files.Count - 1;
+        }
+        else
+        {
+            target = _index + delta;
+        }
+
         if (target < 0 || target >= _store.Files.Count) return;
         _index = target;
         ShowCurrent();
@@ -130,12 +141,16 @@ public partial class MainForm : Form
                 statusLabel.Text = $"Could not load {Path.GetFileName(path)}: {ex.Message}";
             }
         }
-        else
+        else if (_store.Files.Count == 0)
         {
             statusLabel.Text = $"No screenshots yet  |  {_store.Folder}";
         }
+        else
+        {
+            statusLabel.Text = $"{_store.Files.Count} screenshots  |  Click Back to view the latest  |  {_store.Folder}";
+        }
 
-        backButton.Enabled = _index > 0;
+        backButton.Enabled = _index < 0 ? _store.Files.Count > 0 : _index > 0;
         forwardButton.Enabled = _index >= 0 && _index < _store.Files.Count - 1;
         copyButton.Enabled = deleteButton.Enabled = pictureBox.Image is not null;
     }
