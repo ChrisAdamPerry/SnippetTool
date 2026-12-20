@@ -30,6 +30,13 @@ internal sealed class SnipOverlay : Form
         KeyPreview = true;
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        // Take keyboard focus so Esc cancels without the user having to click first.
+        Activate();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;

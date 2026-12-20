@@ -5,17 +5,26 @@ namespace SnippetTool;
 public partial class MainForm : Form
 {
     private readonly ScreenshotStore _store = new();
+    private readonly AppSettings _settings = AppSettings.Load();
     private int _index = -1;
+    private bool _showingWelcome = true;
     private bool _snipping;
 
     public MainForm()
     {
         InitializeComponent();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? Icon;
+        autoClipboardButton.Checked = _settings.AutoClipboard;
 
         _store.Refresh();
         _index = _store.Files.Count - 1;
         ShowCurrent();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        _ = NewSnipAsync();
     }
 
     private async void NewSnip_Click(object? sender, EventArgs e) => await NewSnipAsync();
@@ -47,9 +56,11 @@ public partial class MainForm : Form
                 using (snip)
                 {
                     var path = _store.Save(snip);
-                    Clipboard.SetImage(snip);
+                    if (_settings.AutoClipboard)
+                        Clipboard.SetImage(snip);
                     _index = _store.Files.FindIndex(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
                 }
+                _showingWelcome = false;
                 ShowCurrent();
             }
         }
@@ -67,11 +78,15 @@ public partial class MainForm : Form
 
     private void Forward_Click(object? sender, EventArgs e) => Navigate(1);
 
+    // The welcome screen sits just past the newest snip, so Back from it reveals the newest snip.
+    private int Position => _showingWelcome ? _store.Files.Count : _index;
+
     private void Navigate(int delta)
     {
-        var target = _index + delta;
-        if (target < 0 || target >= _store.Files.Count) return;
-        _index = target;
+        var target = Position + delta;
+        if (target < 0 || target > _store.Files.Count) return;
+        _showingWelcome = target == _store.Files.Count;
+        if (!_showingWelcome) _index = target;
         ShowCurrent();
     }
 
@@ -83,7 +98,7 @@ public partial class MainForm : Form
 
     private void Delete_Click(object? sender, EventArgs e)
     {
-        if (_index < 0 || _index >= _store.Files.Count) return;
+        if (_showingWelcome || _index < 0 || _index >= _store.Files.Count) return;
         var path = _store.Files[_index];
         if (MessageBox.Show(this, $"Delete \"{Path.GetFileName(path)}\"?", "Delete screenshot",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -95,6 +110,7 @@ public partial class MainForm : Form
             File.Delete(path);
             _store.Refresh();
             _index = Math.Min(_index, _store.Files.Count - 1);
+            _showingWelcome = _store.Files.Count == 0;
         }
         catch (Exception ex)
         {
@@ -106,6 +122,19 @@ public partial class MainForm : Form
     private void OpenFolder_Click(object? sender, EventArgs e) =>
         Process.Start(new ProcessStartInfo(_store.Folder) { UseShellExecute = true });
 
+    private void AutoClipboard_Click(object? sender, EventArgs e)
+    {
+        _settings.AutoClipboard = autoClipboardButton.Checked;
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Could not save setting", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
     private void ReleaseImage()
     {
         var old = pictureBox.Image;
@@ -116,8 +145,14 @@ public partial class MainForm : Form
     private void ShowCurrent()
     {
         ReleaseImage();
+        welcomeLayout.Visible = _showingWelcome;
+        pictureBox.Visible = !_showingWelcome;
 
-        if (_index >= 0 && _index < _store.Files.Count)
+        if (_showingWelcome)
+        {
+            statusLabel.Text = $"Ready  |  {_store.Folder}";
+        }
+        else
         {
             var path = _store.Files[_index];
             try
@@ -130,13 +165,9 @@ public partial class MainForm : Form
                 statusLabel.Text = $"Could not load {Path.GetFileName(path)}: {ex.Message}";
             }
         }
-        else
-        {
-            statusLabel.Text = $"No screenshots yet  |  {_store.Folder}";
-        }
 
-        backButton.Enabled = _index > 0;
-        forwardButton.Enabled = _index >= 0 && _index < _store.Files.Count - 1;
+        backButton.Enabled = Position > 0;
+        forwardButton.Enabled = Position < _store.Files.Count;
         copyButton.Enabled = deleteButton.Enabled = pictureBox.Image is not null;
     }
 
